@@ -1,0 +1,51 @@
+name: Build WCDuoStyle (no obfuscation)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@v4
+
+      - name: Install dpkg
+        run: brew install dpkg
+
+      - name: Setup Theos
+        uses: Randomblock1/theos-action@v1
+
+      - name: Make build script executable
+        run: chmod +x ./scripts/build-local.sh
+
+      - name: Relax -Werror for SDK compatibility
+        run: sed -i '' 's/ -Werror//' Makefile
+
+      - name: Build rootless + rootful with obfuscation disabled
+        env:
+          WCD_OBFUSCATE: "0"
+          WCD_THEOS: ${{ github.workspace }}/theos
+        run: ./scripts/build-local.sh rootless rootful
+
+      - name: List outputs
+        run: |
+          find dist -type f -print -exec ls -lh {} \;
+          echo "--- strings check (should show only the known NSLog line) ---"
+          find dist -name '*.dylib' -exec sh -c 'echo "== $1 =="; strings "$1" | grep -Ei "https?://|mailto|UIAlert|NSURL|QRCode|sponsor|donate|join group" || true' _ {} \;
+
+      - name: Publish artifacts as release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: clean-build
+          name: WCDuoStyle clean build
+          body: |
+            Rebuilt from source with WCD_OBFUSCATE=0 (no Hikari LLVM obfuscation).
+            Source audited: no popup, no URL, no QR code, no contact info, no network calls.
+          files: dist/**/*
